@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Split It Fairly</title>
+<meta name="claude:search" content="An expense-splitting tool for shared flats, hostels and group trips. People create or join shared groups, add who paid, split costs equally, by exact amounts, percentages, shares or item by item from a scanned receipt, and a settle-up engine finds the fewest payments that clear every debt. Includes categories, a spending breakdown and an activity feed, in a clean white and signal-green layout like a group-expense or bill-split app.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, exact money tool, friendly not cute
+   IDEA: a settle-up slip: the one number that ends the argument
+   PICTURE: the green settle band with the payment count large, transfers and balance bars beside it
+   COLOUR and TYPE: white, ink, signal green band; Space Grotesk 500/700 + Inter
+   LAYOUT: top bar with group switcher, full-width green settle band, then form | people, spending, activity */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e8f4ec);--mut:light-dark(#596170,#93a99c);--line:light-dark(#e4e7ec,#1c3326);--mist:light-dark(#eafaf2,#0c2117);--card:light-dark(#fff,#0a1a11);--g:#00a862;--gi:#03170c;--red:light-dark(#c8341f,#ff8a78)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-family:"Space Grotesk",Inter,sans-serif;margin:0;line-height:1.05;text-wrap:balance}
+h2{font-size:22px;font-weight:700;margin-bottom:12px}
+.band{padding:clamp(20px,3.5vw,48px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 14px;font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,li:focus-visible{outline:3px solid var(--g);outline-offset:2px}
+input,select{min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 12px;width:100%}
+.pri{background:var(--g);border-color:var(--g);color:var(--gi)}.pri:disabled{opacity:.45;cursor:not-allowed}
+.mut{color:var(--mut)}.num{font-variant-numeric:tabular-nums;white-space:nowrap}[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;border-bottom:1px solid var(--line)}
+.brand{display:flex;gap:10px;align-items:center;font:700 20px "Space Grotesk",sans-serif;margin-right:auto}
+.brand svg{flex:none}
+.top select,.top input{width:auto}.top #gname{flex:1 1 180px;max-width:280px;font-weight:600}.top #gsel{max-width:220px}
+.panel{background:var(--mist);border-bottom:1px solid var(--line)}
+.panel .in{display:grid;gap:12px;max-width:760px}
+.panel .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.panel .row input{flex:1 1 220px;width:auto}
+.panel code{font:600 20px "Space Grotesk",sans-serif;letter-spacing:.06em}
+.panel a.wa{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;background:#25d366;color:#04210f;font-weight:600;text-decoration:none}
+</style>
+<header class="band top" style="padding-block:14px">
+  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="14" fill="#00a862"/><path d="M15 1a14 14 0 0 1 0 28z" fill="#03170c" opacity=".85"/><path d="M8 15h14" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>Split It Fairly</div>
+  <button id="bgroups" aria-label="My groups">☰ My groups</button>
+  <label class="sr" for="gname">Group name</label><input id="gname" autocomplete="off" hidden>
+  <label class="sr" for="cur">Currency</label><select id="cur" hidden></select>
+  <button id="bshare" hidden>Share group</button>
+</header>
+<div class="band panel" id="panel" hidden><div class="wrap"><div class="in" id="pin"></div></div></div>
+
+<style>
+.welcome{text-align:left;min-height:60vh}.welcome h1{font-size:clamp(34px,5vw,52px);margin-bottom:12px}.welcome p{max-width:56ch;margin:0 0 20px}
+.welcome .row{display:flex;flex-wrap:wrap;gap:10px}
+.glist{list-style:none;margin:28px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:16px}
+.gc{position:relative;border:1px solid var(--line);border-radius:18px;background:var(--card);overflow:hidden}
+.gc.cur{box-shadow:0 0 0 3px var(--g)}
+.gc>button.open{display:grid;gap:6px;width:100%;text-align:left;border:0;border-radius:0;background:transparent;padding:20px 56px 20px 20px;min-height:140px;align-content:start;font-weight:400}
+.gc .top-strip{height:8px;background:var(--g)}
+.gc .n{font:700 22px/1.15 "Space Grotesk",sans-serif}.gc .m{color:var(--mut);font-size:15px}
+.gc .b{font-weight:600;font-size:16px}.gc .b.pos{color:light-dark(#007a47,#3ddc97)}.gc .b.neg{color:var(--red)}
+.gc .tag{justify-self:start;font-size:13px;font-weight:600;background:var(--mist);border-radius:999px;padding:2px 10px}
+.gc>button.rm{position:absolute;top:16px;right:8px;width:40px;min-height:40px;padding:0;border:0;background:transparent;color:var(--mut)}
+</style>
+<section class="band welcome" id="welcome" hidden><div class="wrap">
+  <h1 id="wt">My groups</h1>
+  <p class="mut" id="wp">Every flat, hostel room or trip you create or join is saved here. Tap one to open it.</p>
+  <div class="row" id="wr"><button class="pri" data-act="new">New group</button><button data-act="join">Join with a code</button><button data-act="sample">Try the sample trip</button></div>
+  <ul class="glist" id="glist" aria-label="Saved groups"></ul>
+</div></section>
+
+<style>
+.hero{background:var(--g);color:var(--gi)}
+.hgrid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,4vw,56px);align-items:start}
+.big{font-size:clamp(64px,11vw,128px);font-weight:700;letter-spacing:-.02em}
+.hl{font:700 clamp(26px,3.4vw,40px)/1.08 "Space Grotesk",sans-serif;margin:6px 0 10px}
+.hero p{margin:0 0 14px;max-width:44ch}
+.hero button{background:transparent;border-color:rgba(3,23,12,.35);color:var(--gi)}
+.meline{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:14px}
+.meline select{width:auto;background:#fff;color:#0b0b10;border-color:transparent;min-height:40px}
+.meline b{font:700 20px "Space Grotesk",sans-serif}
+.tx{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.tx li{background:#fff;color:#0b0b10;border-radius:14px;padding:12px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:center;box-shadow:0 1px 0 rgba(3,23,12,.15)}
+.tx li.mine{box-shadow:0 0 0 3px #03170c}
+.tx .who{font-weight:600}.tx .amt{font:700 22px "Space Grotesk",sans-serif}
+.tx .acts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px}
+.tx .acts button{background:#fff;color:#0b0b10;border-color:#d9dee5;min-height:40px}
+.tx .acts .pri{background:#03170c;color:#fff;border-color:#03170c}
+.nudge{grid-column:1/-1;display:grid;gap:8px}.nudge textarea{width:100%;min-height:92px;border-radius:10px;border:1px solid #d9dee5;padding:10px;font:15px/1.45 Inter,sans-serif;color:#0b0b10;background:#f7faf8}
+.nudge .row{display:flex;flex-wrap:wrap;gap:8px}.nudge a{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:10px;background:#25d366;color:#04210f;font-weight:600;text-decoration:none}
+.bars{margin-top:22px;display:grid;gap:8px}
+.bar{display:grid;grid-template-columns:7.5em minmax(0,1fr) 8.5em;gap:10px;align-items:center;font-size:15px}
+.track{position:relative;height:14px;background:rgba(3,23,12,.12);border-radius:7px}
+.track i{position:absolute;top:0;bottom:0;border-radius:7px}.track::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:rgba(3,23,12,.5)}
+.bar .num{text-align:right;font-weight:600}
+.empty{background:rgba(255,255,255,.6);border-radius:14px;padding:16px}
+@media(max-width:820px){.hgrid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:420px){.bar{grid-template-columns:5.5em minmax(0,1fr) 6.8em;font-size:14px}}
+</style>
+<section class="band hero" id="hero" aria-labelledby="hl" hidden>
+  <div class="wrap hgrid">
+    <div>
+      <div class="meline"><label for="mesel">I’m</label><select id="mesel"></select><b id="mine" aria-live="polite"></b></div>
+      <div class="big num" id="count">0</div>
+      <h1 class="hl" id="hl">payments settle everyone</h1>
+      <p id="hsub"></p>
+      <button id="copysum">Copy summary for the group chat</button>
+      <div class="bars" id="bars" aria-label="Balances"></div>
+    </div>
+    <div><ul class="tx" id="tx" aria-label="Payments to settle up"></ul></div>
+  </div>
+</section>
+
+<style>
+.main{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(20px,4vw,48px);align-items:start}
+.card{border:1px solid var(--line);border-radius:18px;padding:clamp(16px,2.4vw,24px);background:var(--card)}
+.f2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+label.l{display:grid;gap:4px;font-size:14px;font-weight:600;color:var(--mut)}
+.fh{display:flex;justify-content:space-between;align-items:center;gap:10px}.fh h2{margin:0}
+.modes{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0 10px}
+.modes button{min-height:40px;border-radius:999px;font-weight:500}.modes button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.scan{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--mist);border-radius:12px;padding:10px 12px;margin-top:14px}
+.scan label{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;background:var(--g);color:var(--gi);font-weight:600;cursor:pointer}
+.scan input{position:absolute;opacity:0;width:1px;height:1px}.scan label:focus-within{outline:3px solid var(--ink);outline-offset:2px}
+.prow{display:grid;grid-template-columns:minmax(0,1fr) 7.5em 6.5em;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.prow label{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:500}
+.prow input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--g);flex:none}
+.prow .sh{text-align:right;color:var(--mut);font-size:15px}
+.item{display:grid;grid-template-columns:minmax(0,1fr) 6.5em;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.chips{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+.chips button{min-height:36px;border-radius:999px;font-weight:500;font-size:14px;padding:0 12px}.chips button[aria-pressed=true]{background:var(--g);border-color:var(--g);color:var(--gi)}
+.chips .x{margin-left:auto;color:var(--red)}
+.hint{min-height:24px;margin:12px 0;font-size:15px}.hint.bad{color:var(--red)}
+.ef-edit{box-shadow:0 0 0 3px var(--g)}
+@media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:460px){.f2{grid-template-columns:minmax(0,1fr)}.prow{grid-template-columns:minmax(0,1fr) 6em 5.8em}}
+</style>
+<main class="band" id="app" hidden>
+ <div class="wrap main">
+  <form class="card" id="ef" autocomplete="off">
+    <div class="fh"><h2 id="fh">Add an expense</h2><button type="button" id="cancel" hidden>Cancel edit</button></div>
+    <div class="f2" style="margin-top:12px">
+      <label class="l">What for<input id="desc" placeholder="Groceries, cab, wifi bill" required></label>
+      <label class="l">Amount<input id="amt" inputmode="decimal" placeholder="0.00"></label>
+    </div>
+    <div class="f2" style="margin-top:12px"><label class="l">Paid by<select id="payer"></select></label><label class="l">Category<select id="cat"></select></label></div>
+    <div class="scan"><label><input type="file" id="rc" accept="image/*">Scan a receipt</label><span class="mut" id="rcs">Snap or upload a bill. Items land below so you can tag who had what.</span></div>
+    <div class="modes" role="group" aria-label="How to split" id="modes"></div>
+    <div id="rows"></div>
+    <div class="hint" id="hint" aria-live="polite"></div>
+    <button class="pri" id="add" type="submit" style="width:100%">Add expense</button>
+  </form>
+
+  <div style="display:grid;gap:clamp(20px,3vw,32px)">
+   <section class="card" aria-labelledby="ph">
+    <style>.pl{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-wrap:wrap;gap:8px}.pl li{display:flex;align-items:center;gap:4px;background:var(--mist);border-radius:999px;padding:4px 4px 4px 14px;font-weight:500}.pl button{min-height:34px;width:34px;padding:0;border-radius:50%;border:0;background:transparent;color:var(--mut)}.padd{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px}@media(max-width:420px){.padd{grid-template-columns:minmax(0,1fr) auto}.padd #pph{grid-column:1/-1;grid-row:2}}</style>
+    <h2 id="ph">People</h2>
+    <ul class="pl" id="pl"></ul>
+    <form class="padd" id="pf"><label class="sr" for="pn">Name</label><input id="pn" placeholder="Name"><label class="sr" for="pph">WhatsApp number</label><input id="pph" inputmode="tel" placeholder="WhatsApp no. (optional)"><button class="pri">Add</button></form>
+   </section>
+   <section class="card" aria-labelledby="sh">
+    <style>.sp{display:grid;gap:10px}.sp .r{display:grid;grid-template-columns:6.5em minmax(0,1fr) 7.5em;gap:10px;align-items:center;font-size:15px}.sp .t{height:12px;border-radius:6px;background:var(--mist)}.sp .t i{display:block;height:100%;border-radius:6px;background:var(--g)}.sp .num{text-align:right;font-weight:600}.tot{font:700 30px "Space Grotesk",sans-serif;margin:0 0 4px}</style>
+    <h2 id="sh">Spending</h2>
+    <p class="tot num" id="stot"></p><p class="mut" id="ssub" style="margin:0 0 14px;font-size:15px"></p>
+    <div class="sp" id="sp"></div>
+   </section>
+   <section class="card" aria-labelledby="hh">
+    <style>.hist{list-style:none;margin:0;padding:0}.hist li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:2px 10px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line);border-radius:8px}.hist li.ed{cursor:pointer}.hist li.ed:hover{background:var(--mist)}.hist .d{font-weight:600}.hist small{grid-column:1/3;color:var(--mut);font-size:13px}.hist button{min-height:36px;padding:0 10px;border:0;color:var(--mut);background:transparent;grid-row:1/4;grid-column:3}.hist .pay .d{color:var(--g)}</style>
+    <h2 id="hh">Activity</h2>
+    <p class="mut" style="margin:-6px 0 6px;font-size:14px">Tap an expense to edit it.</p>
+    <ul class="hist" id="hist"></ul>
+   </section>
+  </div>
+ </div>
+</main>
+
+<style>
+.foot{border-top:1px solid var(--line);color:var(--mut);font-size:14px}.foot p{margin:0 0 8px;max-width:80ch}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:12px;padding:8px 8px 8px 16px;display:none;gap:12px;align-items:center;z-index:9;max-width:calc(100vw - 32px);box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.toast.on{display:flex}.toast button{background:transparent;color:var(--bg);border-color:transparent;text-decoration:underline}
+</style>
+<footer class="band foot"><div class="wrap"><p id="status">Connecting…</p><p>The settle-up engine nets everyone’s balance, then searches for the largest number of sub-groups whose debts cancel out on their own. Every extra sub-group saves one payment, so the result is the true minimum, not just a good guess. <span id="samp"></span></p></div></footer>
+<div class="toast" id="toast" role="status"><span id="tmsg"></span><button id="tundo">Undo</button></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const APP='https://claude.ai/artifact/W6p9sJ2uGhkwUJHkLUoMBZ';
+const CURS=['AED','INR','USD','EUR','GBP','SAR'];
+const CATS=['Food','Groceries','Transport','Stay','Bills','Fun','Other'];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,9);
+const gcode=()=>Array.from({length:8},()=>'abcdefghjkmnpqrstuvwxyz23456789'[Math.random()*31|0]).join('');
+const toC=v=>{const n=parseFloat(String(v??'').replace(/[^0-9.\-]/g,''));return isFinite(n)?Math.round(n*100):0};
+const LKEY='split-it-fairly-v2';
+let db=null,myId=null,cloud=false,ready=false,loadingG=false,notFound=false;
+let mine=[],gid=null,G=null,E=[],unsubs=[],LS={groups:{},mine:[]};
+let undo=null,sample=null,openNudge=null,editing=null,nameT=null,view='groups',eLoaded=false,sumT=null;
+let form={mode:'equal',sel:{},vals:{},items:[]};
+
+function alloc(total,w){
+  const ids=Object.keys(w).filter(k=>w[k]>0),W=ids.reduce((a,k)=>a+w[k],0);
+  if(!W)return null;
+  const raw=ids.map(k=>({k,v:total*w[k]/W})),out={};let used=0;
+  raw.forEach(r=>{out[r.k]=Math.floor(r.v);used+=out[r.k]});
+  raw.sort((a,b)=>(b.v%1)-(a.v%1)).slice(0,total-used).forEach(r=>out[r.k]++);
+  return out;
+}
+function sampleData(){
+  const people=['Ace','Riya','Omar','Karan'].map(n=>({id:n.toLowerCase(),name:n,phone:''}));
+  const E=(desc,amt,payer,split,mode,cat,days)=>({id:uid(),kind:'expense',desc,amt,payer,split,mode,cat,by:people.find(p=>p.id===payer).name,ts:Date.now()-days*864e5});
+  return{meta:{name:'Hatta weekend trip',cur:'AED',people,created:Date.now(),sample:true},exps:[
+    E('Airbnb, 2 nights',120000,'ace',alloc(120000,{ace:1,riya:1,omar:1,karan:1}),'Equal','Stay',3),
+    E('Fuel and Salik',18000,'omar',alloc(18000,{ace:1,omar:1,karan:1}),'Equal, 3 of 4','Transport',3),
+    E('Carrefour groceries',24600,'riya',{ace:8200,riya:4100,omar:8200,karan:4100},'Shares 2:1:2:1','Groceries',2),
+    E('Kayak rental',16000,'ace',alloc(16000,{ace:1,riya:1}),'Equal, 2 of 4','Fun',2),
+    E('Dinner at the fort',38000,'karan',{ace:11000,riya:7500,omar:9500,karan:10000},'Exact amounts','Food',1)]};
+}
+const fmt=c=>{try{return new Intl.NumberFormat('en',{style:'currency',currency:G.cur}).format(c/100)}catch(e){return (G?G.cur:'')+' '+(c/100).toFixed(2)}};
+const nm=id=>((G&&G.people.find(p=>p.id===id))||{name:'?'}).name;
+const myEntry=()=>mine.find(x=>x.gid===gid);
+const meId=()=>{const m=myEntry();return m&&G&&G.people.some(p=>p.id===m.me)?m.me:''};
+const byName=()=>meId()?nm(meId()):'';
+const ago=ts=>{const s=(Date.now()-ts)/1000;if(s<60)return'just now';if(s<3600)return Math.floor(s/60)+' min ago';if(s<86400)return Math.floor(s/3600)+' h ago';if(s<604800)return Math.floor(s/86400)+' d ago';return new Date(ts).toLocaleDateString()};
+
+/* ---------- storage: online (db) or this device ---------- */
+function lsLoad(){
+  try{const j=JSON.parse(localStorage.getItem(LKEY));if(j&&j.groups)LS=j}catch(e){}
+  try{const o=JSON.parse(localStorage.getItem('split-it-fairly-v1'));
+    if(o&&Array.isArray(o.people)&&!LS.migrated){const id=gcode();
+      LS.groups[id]={meta:{name:o.name||'My group',cur:o.cur||'AED',people:o.people,created:Date.now(),sample:!!o.sample},exp:Object.fromEntries((o.expenses||[]).map(e=>[e.id,e]))};
+      LS.mine=[{gid:id,name:o.name||'My group',me:'',ts:Date.now()},...(LS.mine||[])]}
+    LS.migrated=1;lsSave()}catch(e){}
+  LS.mine=LS.mine||[];
+}
+function lsSave(){try{localStorage.setItem(LKEY,JSON.stringify(LS))}catch(e){}}
+const NOACC='Couldn’t save. You may have view-only access: ask whoever shared the app to invite you as an editor.';
+async function w(p){try{await p}catch(e){toast(NOACC)}}
+function clean(d){return{name:String(d.name||'Group').slice(0,60),cur:CURS.includes(d.cur)?d.cur:'AED',created:+d.created||0,sample:!!d.sample,
+  people:(Array.isArray(d.people)?d.people:[]).filter(p=>p&&typeof p.id==='string'&&typeof p.name==='string').map(p=>({id:p.id.slice(0,24),name:p.name.slice(0,30),phone:String(p.phone||'').slice(0,20)}))}}
+const okExp=e=>e&&typeof e.id==='string'&&Number.isInteger(e.amt)&&e.amt>0&&e.split&&typeof e.split==='object'&&typeof e.payer==='string';
+function putExp(e){const i=E.findIndex(x=>x.id===e.id);if(i>=0)E[i]=e;else E.push(e);renderData();
+  if(cloud)w(db.doc(`groups/${gid}/expenses/${e.id}`).set(e));else{LS.groups[gid].exp[e.id]=e;lsSave()}}
+function delExp(id){E=E.filter(x=>x.id!==id);renderData();
+  if(cloud)w(db.doc(`groups/${gid}/expenses/${id}`).delete());else{delete LS.groups[gid].exp[id];lsSave()}}
+function saveMeta(){if(cloud)w(db.doc('groups/'+gid).set(G));else if(LS.groups[gid]){LS.groups[gid].meta=G;lsSave()}
+  const m=myEntry();if(m&&m.name!==G.name)setMine({...m,name:G.name})}
+function setMine(en){const i=mine.findIndex(x=>x.gid===en.gid);if(i>=0)mine[i]=en;else mine.unshift(en);renderTop();
+  if(cloud)w(db.collection('data/users/'+myId).doc(en.gid).set(en));else{LS.mine=mine;lsSave()}}
+function dropMine(id){mine=mine.filter(x=>x.gid!==id);
+  if(cloud)w(db.collection('data/users/'+myId).doc(id).delete());else{LS.mine=mine;lsSave()}}
+
+async function createGroup(meta,exps){
+  const id=gcode();exps=exps||[];
+  if(cloud){try{await db.doc('groups/'+id).set(meta);for(const e of exps)await db.doc(`groups/${id}/expenses/${e.id}`).set(e)}
+    catch(err){toast(NOACC);return}}
+  else LS.groups[id]={meta,exp:Object.fromEntries(exps.map(e=>[e.id,e]))};
+  setMine({gid:id,name:meta.name,me:'',ts:Date.now()});closePanel();openGroup(id);
+}
+function openGroup(id){
+  unsubs.forEach(u=>{try{u()}catch(e){}});unsubs=[];
+  gid=id;G=null;E=[];editing=null;openNudge=null;notFound=false;loadingG=true;view='group';eLoaded=false;closePanel();window.scrollTo(0,0);
+  try{localStorage.setItem('sif-last',id)}catch(e){}
+  if(location.hash!=='#g-'+id){try{location.hash='g-'+id}catch(e){}}
+  if(cloud){
+    const to=setTimeout(()=>{if(loadingG){loadingG=false;renderAll()}},10000);
+    unsubs.push(db.doc('groups/'+id).onSnapshot(s=>{
+      if(gid!==id)return;clearTimeout(to);
+      if(!s.exists){if(!(s.metadata&&s.metadata.fromCache)){loadingG=false;G=null;notFound=true;renderAll()}return}
+      loadingG=false;applyMeta(clean(s.data()));
+      const m=myEntry();if(!m||m.name!==G.name)setMine({gid:id,name:G.name,me:m?m.me||'':'',ts:m?m.ts:Date.now()});
+    },()=>{loadingG=false;toast('Couldn’t open that group');renderAll()}));
+    unsubs.push(db.collection('groups/'+id+'/expenses').onSnapshot(qs=>{if(gid!==id)return;E=qs.docs.map(d=>d.data()).filter(okExp);eLoaded=true;renderData()},()=>{}));
+  }else{
+    loadingG=false;const g=LS.groups[id];
+    if(!g){notFound=true;renderAll();return}
+    E=Object.values(g.exp).filter(okExp);eLoaded=true;applyMeta(clean(g.meta));
+  }
+  renderAll();
+}
+function applyMeta(m){
+  const first=!G,before=G?G.people.map(p=>p.id).join():'';G=m;
+  G.people.forEach(p=>{if(!(p.id in form.sel))form.sel[p.id]=true});
+  if(first){resetForm();renderAll();return}
+  if(before!==G.people.map(p=>p.id).join()){renderPeople();renderForm()}
+  renderTop();renderData();
+}
+
+/* ---------- settle-up engine ---------- */
+function balances(){
+  const b={};G.people.forEach(p=>b[p.id]=0);
+  E.forEach(e=>{if(e.payer in b)b[e.payer]+=e.amt;for(const k in e.split)if(k in b)b[k]-=(+e.split[k]||0)});
+  return b;
+}
+function settle(b){
+  const L=Object.entries(b).filter(([,v])=>v!==0).map(([id,v])=>({id,v})),n=L.length;
+  let groups=[L];
+  if(n>1&&n<=12){
+    const N=1<<n,sum=new Float64Array(N),memo=new Map();
+    for(let m=1;m<N;m++){const l=m&-m;sum[m]=sum[m^l]+L[31-Math.clz32(l)].v}
+    if(sum[N-1]===0){
+      const f=m=>{if(!m)return 0;if(memo.has(m))return memo.get(m)[0];const low=m&-m;let best=-1,bs=m;
+        for(let s=m;s;s=(s-1)&m){if((s&low)&&sum[s]===0){const v=1+f(m^s);if(v>best){best=v;bs=s}}}
+        memo.set(m,[best,bs]);return best};
+      f(N-1);groups=[];let m=N-1;
+      while(m){const bs=memo.get(m)[1];groups.push(L.filter((_,i)=>bs>>i&1));m^=bs}
+    }
+  }
+  const tx=[];
+  groups.forEach(g=>{
+    const c=g.filter(x=>x.v>0).map(x=>({id:x.id,v:x.v})),d=g.filter(x=>x.v<0).map(x=>({id:x.id,v:-x.v}));
+    while(c.length&&d.length){c.sort((a,b)=>b.v-a.v);d.sort((a,b)=>b.v-a.v);
+      const a=Math.min(c[0].v,d[0].v);tx.push({from:d[0].id,to:c[0].id,amt:a});
+      c[0].v-=a;d[0].v-=a;if(!c[0].v)c.shift();if(!d[0].v)d.shift()}
+  });
+  return tx;
+}
+function naive(){
+  const P={};
+  E.forEach(e=>{for(const k in e.split){if(k===e.payer)continue;const key=k+'>'+e.payer;P[key]=(P[key]||0)+(+e.split[k]||0)}});
+  const seen=new Set();let n=0;
+  for(const key in P){const[a,b]=key.split('>'),pk=[a,b].sort().join('|');if(seen.has(pk))continue;seen.add(pk);if((P[a+'>'+b]||0)!==(P[b+'>'+a]||0))n++}
+  return n;
+}
+const msgs=[
+  (f,t,a,g)=>`Hey ${f}! Quick one from ${g}: you owe ${t} ${a}. No rush, whenever you get a sec. Thanks!`,
+  (f,t,a,g)=>`Hi ${f}, settling up ${g}. Just one payment from you clears everything: ${a} to ${t}. Cheers!`,
+  (f,t,a,g)=>`${f}! The maths is done for ${g}. Send ${t} ${a} and we're all square. Appreciate it!`];
+
+/* ---------- rendering ---------- */
+function renderTop(){
+  const has=!!G&&view==='group';
+  renderGroups();
+  $('#bgroups').setAttribute('aria-pressed',view==='groups');
+  $('#gname').hidden=$('#cur').hidden=$('#bshare').hidden=!has;
+  if(has){if(document.activeElement!==$('#gname'))$('#gname').value=G.name;$('#cur').value=G.cur}
+}
+function renderAll(){
+  const has=!!G&&view==='group';
+  $('#welcome').hidden=has;$('#hero').hidden=$('#app').hidden=!has;
+  if(!has){
+    const busy=!ready||(view==='group'&&loadingG);
+    $('#wt').textContent=!ready?'Opening your groups…':busy?'Opening group…':view==='group'&&notFound?'We couldn’t find that group':mine.length?'My groups':'Split shared costs fairly';
+    $('#wp').textContent=busy?'':view==='group'&&notFound?'Check the code or link with whoever shared it. Your saved groups are below.':mine.length?'Every flat, hostel room or trip you create or join is saved here. Tap one to open it.':'Create a group for your flat or trip, share its link, and everyone adds what they paid. The app works out the fewest payments to settle up.';
+    $('#wr').hidden=$('#glist').hidden=busy;
+  }
+  $('#status').textContent=!ready?'Connecting…':cloud?'Saved online and synced live. People with access to this app can see a group once they have its link, so keep private details out.':'Saved on this device only. Open the app while signed in to Claude to save groups online and share them with friends.';
+  renderTop();
+  if(has){renderPeople();renderForm();renderData()}
+  $('#samp').textContent=G&&G.sample?'This is sample trip data so you can try things out.':'';
+}
+function renderData(){if(!G)return;renderHero();renderHist();renderSpend();preview();syncSummary()}
+function fmtC(c,cur){try{return new Intl.NumberFormat('en',{style:'currency',currency:CURS.includes(cur)?cur:'AED'}).format(c/100)}catch(e){return (c/100).toFixed(2)}}
+function syncSummary(){
+  if(!G||!eLoaded)return;const m=myEntry();if(!m)return;
+  const me=meId(),b=balances(),sm={name:G.name,n:G.people.length,cur:G.cur,spent:E.filter(e=>e.kind!=='payment').reduce((a,e)=>a+e.amt,0),bal:me?b[me]||0:null};
+  if(Object.keys(sm).every(k=>m[k]===sm[k]))return;
+  clearTimeout(sumT);const id=gid;sumT=setTimeout(()=>{const mm=mine.find(x=>x.gid===id);if(mm&&id===gid)setMine({...mm,...sm})},1200);
+}
+function renderGroups(){
+  const on=G&&view==='group'?gid:(G?gid:null);
+  $('#glist').innerHTML=mine.map(m=>{const has=Number.isInteger(m.spent),b=Number.isInteger(m.bal)?m.bal:null;
+    return `<li class="gc${m.gid===on?' cur':''}"><div class="top-strip"></div><button type="button" class="open" data-open="${esc(m.gid)}"><span class="n">${esc(m.name||'Group')}</span><span class="m">${has?`${+m.n||0} ${+m.n===1?'person':'people'} · ${esc(fmtC(m.spent,m.cur))} spent`:'Tap to open'}</span>${b===null?'':`<span class="b ${b>0?'pos':b<0?'neg':''}">${b>0?'You get back '+esc(fmtC(b,m.cur)):b<0?'You owe '+esc(fmtC(-b,m.cur)):'You’re all square'}</span>`}${m.gid===on?'<span class="tag">Last opened</span>':''}</button><button type="button" class="rm" data-rmg="${esc(m.gid)}" aria-label="Remove ${esc(m.name||'group')} from my groups">✕</button></li>`}).join('');
+}
+function showGroups(){view='groups';closePanel();try{if(location.hash!=='#groups')location.hash='groups'}catch(e){}renderAll();window.scrollTo(0,0)}
+function renderHero(){
+  const b=balances(),tx=settle(b),nv=naive(),me=meId();
+  $('#count').textContent=tx.length;
+  $('#hl').textContent=tx.length?(tx.length===1?'payment settles everyone':'payments settle everyone'):'All square. Nobody owes anything.';
+  $('#hsub').textContent=tx.length?(nv>tx.length?`Paying everyone back one by one would take ${nv} transfers. The settle-up engine cuts that to ${tx.length}.`:`That is the fewest transfers possible for ${G.name}.`):(E.length?'Every expense has been paid back.':'Add people and an expense to get started.');
+  $('#mesel').innerHTML='<option value="">Choose your name</option>'+G.people.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  $('#mesel').value=me;
+  const v=me?b[me]||0:0;
+  $('#mine').textContent=!me?'':v>0?`You get back ${fmt(v)}`:v<0?`You owe ${fmt(-v)}`:'You’re all square';
+  const ul=$('#tx');
+  ul.innerHTML=tx.length?tx.map((t,i)=>{
+    const key=t.from+'>'+t.to,p=G.people.find(x=>x.id===t.from)||{},open=openNudge===key;
+    const text=msgs[i%msgs.length](nm(t.from),nm(t.to),fmt(t.amt),G.name);
+    const phone=(p.phone||'').replace(/[^0-9]/g,'');
+    return `<li class="${me&&(t.from===me||t.to===me)?'mine':''}"><div class="who">${esc(nm(t.from))} <span aria-hidden="true">→</span><span class="sr"> pays </span> ${esc(nm(t.to))}</div><div class="amt num">${esc(fmt(t.amt))}</div>
+      <div class="acts"><button type="button" data-nudge="${esc(key)}" aria-expanded="${open}">Friendly reminder</button><button type="button" class="pri" data-paid="${i}">Mark as paid</button></div>
+      ${open?`<div class="nudge"><label class="sr" for="nt">Reminder message</label><textarea id="nt">${esc(text)}</textarea><div class="row"><a id="wa" href="https://wa.me/${esc(phone)}?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">Send on WhatsApp</a><button type="button" data-copy="nt">Copy message</button></div>${phone?'':'<small style="color:#596170">Add a WhatsApp number for '+esc(nm(t.from))+' under People to message them directly.</small>'}</div>`:''}</li>`}).join('')
+    :`<li class="empty" style="display:block">${G.people.length<2?'Add at least two people below.':'Nothing to settle. Add an expense below and the payments appear here.'}</li>`;
+  ul._tx=tx;
+  const max=Math.max(1,...Object.values(b).map(Math.abs));
+  $('#bars').innerHTML=G.people.map(p=>{const v=b[p.id]||0,wd=Math.abs(v)/max*50;
+    return `<div class="bar"><span>${esc(p.name)}</span><div class="track"><i style="${v>=0?'left:50%':'right:50%'};width:${wd}%;background:${v>=0?'#03170c':'#fff'}"></i></div><span class="num">${v>0?'gets '+esc(fmt(v)):v<0?'owes '+esc(fmt(-v)):'settled'}</span></div>`}).join('');
+}
+function renderPeople(){
+  $('#pl').innerHTML=G.people.map(p=>`<li>${esc(p.name)}<button type="button" data-rmp="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">✕</button></li>`).join('')||'<li class="mut" style="background:none;padding:0">No one yet. Add everyone who shares costs.</li>';
+  const cur=$('#payer').value;
+  $('#payer').innerHTML=G.people.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  if(G.people.some(p=>p.id===cur))$('#payer').value=cur;else if(meId())$('#payer').value=meId();
+}
+function renderHist(){
+  const list=[...E].sort((a,b)=>Math.max(b.ts||0,b.eTs||0)-Math.max(a.ts||0,a.eTs||0));
+  $('#hist').innerHTML=list.map(e=>{
+    const who=e.eTs?`${e.eBy?esc(e.eBy)+' edited':'Edited'} ${ago(e.eTs)}`:`${e.by?esc(e.by)+' added':'Added'} ${ago(e.ts||0)}`;
+    return e.kind==='payment'
+      ?`<li class="pay"><span class="d">${esc(nm(e.payer))} paid ${esc(nm(Object.keys(e.split)[0]))}</span><span class="num">${esc(fmt(e.amt))}</span><small>Settlement</small><small>${who}</small><button type="button" data-rme="${esc(e.id)}" aria-label="Delete payment">✕</button></li>`
+      :`<li class="ed" tabindex="0" data-ed="${esc(e.id)}"><span class="d">${esc(e.desc)}</span><span class="num">${esc(fmt(e.amt))}</span><small>${esc(nm(e.payer))} paid · ${esc(e.cat||'Other')} · ${esc(e.mode||'')}</small><small>${who}</small><button type="button" data-rme="${esc(e.id)}" aria-label="Delete ${esc(e.desc)}">✕</button></li>`}).join('')||'<li class="mut" style="display:block">No expenses yet.</li>';
+}
+function renderSpend(){
+  const ex=E.filter(e=>e.kind!=='payment'),tot=ex.reduce((a,e)=>a+e.amt,0),me=meId();
+  $('#stot').textContent=fmt(tot);
+  const mine=me?ex.reduce((a,e)=>a+(+e.split[me]||0),0):0;
+  $('#ssub').textContent=ex.length?`Spent across ${ex.length} expense${ex.length>1?'s':''}`+(me?`. Your share: ${fmt(mine)}.`:'.'):'Nothing spent yet.';
+  const by={};ex.forEach(e=>{const c=CATS.includes(e.cat)?e.cat:'Other';by[c]=(by[c]||0)+e.amt});
+  const rows=Object.entries(by).sort((a,b)=>b[1]-a[1]),mx=Math.max(1,...rows.map(r=>r[1]));
+  $('#sp').innerHTML=rows.map(([c,v])=>`<div class="r"><span>${esc(c)}</span><div class="t"><i style="width:${(v/mx*100).toFixed(1)}%"></i></div><span class="num">${esc(fmt(v))}</span></div>`).join('');
+}
+const MODES=[['equal','Equal'],['exact','Exact amounts'],['percent','Percent'],['shares','Shares'],['items','By item']];
+function renderForm(){
+  if(!G)return;
+  $('#fh').textContent=editing?'Edit expense':'Add an expense';$('#add').textContent=editing?'Save changes':'Add expense';
+  $('#cancel').hidden=!editing;$('#ef').classList.toggle('ef-edit',!!editing);
+  $('#modes').innerHTML=MODES.map(([k,l])=>`<button type="button" data-mode="${k}" aria-pressed="${form.mode===k}">${l}</button>`).join('');
+  const m=form.mode;
+  if(m==='items'){
+    $('#rows').innerHTML=form.items.map(it=>`<div class="item" data-it="${esc(it.id)}"><input aria-label="Item" data-f="n" value="${esc(it.n)}"><input aria-label="Price" data-f="c" inputmode="decimal" value="${(it.c/100).toFixed(2)}">
+      <div class="chips">${G.people.map(p=>`<button type="button" data-chip="${esc(p.id)}" aria-pressed="${it.who.includes(p.id)}">${esc(p.name)}</button>`).join('')}<button type="button" class="x" data-rmi="1">Remove</button></div></div>`).join('')
+      +`<button type="button" id="addi" style="margin-top:10px">Add item</button>`;
+  }else{
+    const ph={exact:'0.00',percent:'%',shares:'1'}[m];
+    $('#rows').innerHTML=G.people.map(p=>`<div class="prow"><label><input type="checkbox" data-sel="${esc(p.id)}" ${form.sel[p.id]?'checked':''}>${esc(p.name)}</label>
+      ${m==='equal'?'<span></span>':`<input aria-label="${esc(p.name)} ${m}" data-val="${esc(p.id)}" inputmode="decimal" placeholder="${ph}" value="${esc(form.vals[p.id]??'')}" ${form.sel[p.id]?'':'disabled'}>`}
+      <span class="sh num" data-sh="${esc(p.id)}"></span></div>`).join('')||'<p class="mut">Add people first.</p>';
+  }
+  preview();
+}
+function computeSplit(){
+  const T=toC($('#amt').value),m=form.mode;
+  if(!G.people.length)return{err:'Add people first'};
+  if(T<=0)return{err:'Enter an amount'};
+  if(m==='items'){
+    if(!form.items.length)return{err:'Scan a receipt or add items'};
+    const w={};let s=0;
+    form.items.forEach(it=>{const who=it.who.filter(x=>G.people.some(p=>p.id===x));if(!who.length||it.c<=0)return;s+=it.c;who.forEach(x=>w[x]=(w[x]||0)+it.c/who.length)});
+    const r=alloc(T,w);if(!r)return{err:'Tag who had each item'};
+    return{split:r,label:'By item',note:s!==T?`Items add to ${fmt(s)}. The ${fmt(Math.abs(T-s))} difference (tax, service, discount) is shared in proportion.`:''};
+  }
+  const ids=G.people.map(p=>p.id).filter(id=>form.sel[id]);
+  if(!ids.length)return{err:'Pick at least one person'};
+  const part=ids.length<G.people.length?`, ${ids.length} of ${G.people.length}`:'';
+  if(m==='equal')return{split:alloc(T,Object.fromEntries(ids.map(i=>[i,1]))),label:'Equal'+part};
+  if(m==='shares'){const w={};ids.forEach(i=>w[i]=Math.max(0,parseFloat(form.vals[i]??1)||0));const r=alloc(T,w);return r?{split:r,label:'Shares '+ids.map(i=>w[i]).join(':')}:{err:'Shares must be above 0'}}
+  if(m==='percent'){const w={};let s=0;ids.forEach(i=>{w[i]=parseFloat(form.vals[i])||0;s+=w[i]});
+    if(Math.abs(s-100)>0.01)return{err:`Percentages add to ${+s.toFixed(2)}%. They need to make 100%.`};return{split:alloc(T,w),label:'Percent'+part}}
+  const sp={};let s=0;ids.forEach(i=>{sp[i]=toC(form.vals[i]);s+=sp[i]});
+  if(s!==T)return{err:`${fmt(Math.abs(T-s))} ${s<T?'still to assign':'over the total'}`};
+  return{split:sp,label:'Exact amounts'+part};
+}
+function preview(){
+  if(!G)return;
+  const r=computeSplit(),h=$('#hint');
+  document.querySelectorAll('[data-sh]').forEach(el=>{const v=r.split&&r.split[el.dataset.sh];el.textContent=v?fmt(v):''});
+  h.textContent=r.err||r.note||(r.split?'Split looks good.':'');h.className='hint'+(r.err?' bad':' mut');
+  $('#add').disabled=!!r.err||!$('#desc').value.trim();
+}
+function toast(msg,undoFn){$('#tmsg').textContent=msg;undo=undoFn||null;$('#tundo').style.display=undoFn?'':'none';$('#toast').classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>$('#toast').classList.remove('on'),5000)}
+function resetForm(){editing=null;form={mode:'equal',sel:Object.fromEntries((G?G.people:[]).map(p=>[p.id,true])),vals:{},items:[]};$('#desc').value='';$('#amt').value='';$('#cat').value='Other';$('#rcs').textContent='Snap or upload a bill. Items land below so you can tag who had what.';renderForm()}
+function startEdit(e){
+  editing=e.id;$('#desc').value=e.desc;$('#amt').value=(e.amt/100).toFixed(2);$('#cat').value=CATS.includes(e.cat)?e.cat:'Other';
+  if(G.people.some(p=>p.id===e.payer))$('#payer').value=e.payer;
+  if(e.form&&e.form.mode){form=JSON.parse(JSON.stringify(e.form));form.sel=form.sel||{};form.vals=form.vals||{};form.items=form.items||[]}
+  else form={mode:'exact',sel:Object.fromEntries(Object.keys(e.split).map(k=>[k,true])),vals:Object.fromEntries(Object.entries(e.split).map(([k,v])=>[k,(v/100).toFixed(2)])),items:[]};
+  renderForm();$('#ef').scrollIntoView({behavior:'smooth',block:'start'});$('#desc').focus({preventScroll:true});
+}
+
+/* ---------- panels: new, join, share ---------- */
+function closePanel(){$('#panel').hidden=true;$('#pin').innerHTML=''}
+function showPanel(kind){
+  const p=$('#pin');$('#panel').hidden=false;
+  if(kind==='new')p.innerHTML=`<h2>New group</h2><form class="row" id="fnew"><label class="sr" for="nn">Group name</label><input id="nn" placeholder="Flat 304, Goa trip, Hostel B" maxlength="60"><label class="sr" for="nc">Currency</label><select id="nc" style="width:auto">${CURS.map(c=>`<option>${c}</option>`).join('')}</select><button class="pri">Create</button><button type="button" data-act="sample">Try the sample trip</button><button type="button" data-act="close">Close</button></form>`;
+  if(kind==='join')p.innerHTML=`<h2>Join a group</h2><p class="mut" style="margin:0">Paste the group link or the 8-letter code a friend sent you.</p><form class="row" id="fjoin"><label class="sr" for="jc">Group link or code</label><input id="jc" placeholder="e.g. k7q2mxab" autocapitalize="off"><button class="pri">Join</button><button type="button" data-act="close">Close</button></form>`;
+  if(kind==='share'){
+    const link=APP+'#g-'+gid,txt=`Join "${G.name}" on Split It Fairly so we can track who paid what: ${link}`;
+    p.innerHTML=cloud?`<h2>Share ${esc(G.name)}</h2><p style="margin:0">Group code <code>${esc(gid)}</code></p><div class="row"><label class="sr" for="sl">Group link</label><input id="sl" readonly value="${esc(link)}"><button type="button" data-act="copylink">Copy link</button><a class="wa" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">Share on WhatsApp</a></div><p class="mut" style="margin:0;font-size:14px">Friends open the link while signed in to Claude and see changes live. To add expenses themselves, they need edit access to this app.</p><div class="row"><button type="button" data-act="leave">Remove from My groups</button><button type="button" data-act="close">Close</button></div>`
+      :`<h2>Sharing needs online saving</h2><p style="margin:0">This group is saved on this device only. Open the app while signed in to Claude, create the group there, and you’ll get a link to share.</p><div class="row"><button type="button" data-act="close">Close</button></div>`;
+  }
+  const f=p.querySelector('input');if(f)f.focus();
+}
+function act(a){
+  if(a==='new')showPanel('new');
+  else if(a==='join')showPanel('join');
+  else if(a==='close')closePanel();
+  else if(a==='sample'){const s=sampleData();createGroup(s.meta,s.exps)}
+  else if(a==='copylink'){navigator.clipboard.writeText($('#sl').value).then(()=>toast('Link copied'),()=>{$('#sl').select();toast('Copy blocked here. The link is selected, copy it manually.')})}
+  else if(a==='leave')removeGroup(gid);
+}
+function removeGroup(id){const en=mine.find(x=>x.gid===id);dropMine(id);
+  if(id===gid){unsubs.forEach(u=>{try{u()}catch(e){}});unsubs=[];gid=null;G=null;E=[]}
+  showGroups();toast('Removed from My groups. The group still exists for others.',en?()=>{setMine(en)}:null)}
+$('#glist').onclick=e=>{const r=e.target.closest('[data-rmg]');if(r){removeGroup(r.dataset.rmg);return}
+  const o=e.target.closest('[data-open]');if(!o)return;const id=o.dataset.open;
+  if(id===gid&&G){view='group';try{location.hash='g-'+id}catch(err){}renderAll();window.scrollTo(0,0)}else openGroup(id)};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b){e.preventDefault();act(b.dataset.act)}});
+$('#pin').addEventListener('submit',e=>{e.preventDefault();
+  if(e.target.id==='fnew'){const n=$('#nn').value.trim()||'Our group';createGroup({name:n.slice(0,60),cur:$('#nc').value,people:[],created:Date.now()})}
+  if(e.target.id==='fjoin'){const v=$('#jc').value.trim().toLowerCase(),m=v.match(/(?:#g-)?([a-z0-9]{6,12})\s*$/);
+    if(!m){toast('That doesn’t look like a group code');return}closePanel();openGroup(m[1])}
+});
+
+/* ---------- events ---------- */
+$('#tundo').onclick=()=>{if(undo){undo();undo=null}$('#toast').classList.remove('on')};
+$('#bgroups').onclick=()=>showGroups();$('#bshare').onclick=()=>showPanel('share');
+$('#cur').innerHTML=CURS.map(c=>`<option>${c}</option>`).join('');
+$('#cat').innerHTML=CATS.map(c=>`<option>${c}</option>`).join('');
+$('#gname').oninput=e=>{if(!G)return;G.name=e.target.value.slice(0,60)||'Our group';renderHero();clearTimeout(nameT);nameT=setTimeout(saveMeta,700)};
+$('#cur').onchange=e=>{G.cur=e.target.value;saveMeta();renderData()};
+$('#mesel').onchange=e=>{const m=myEntry()||{gid,name:G.name,ts:Date.now()};setMine({...m,me:e.target.value});renderData();renderPeople()};
+$('#copysum').onclick=async()=>{const tx=$('#tx')._tx||[];
+  const t=`${G.name}: settle up\n`+(tx.length?tx.map(x=>`• ${nm(x.from)} pays ${nm(x.to)} ${fmt(x.amt)}`).join('\n')+`\n${tx.length} payment${tx.length>1?'s':''} and we're all square.`:'All square!');
+  try{await navigator.clipboard.writeText(t);toast('Summary copied')}catch(e){toast('Copy blocked here. Select the payments and copy them manually.')}};
+$('#tx').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.nudge){openNudge=openNudge===b.dataset.nudge?null:b.dataset.nudge;renderHero();return}
+  if(b.dataset.copy){try{await navigator.clipboard.writeText($('#nt').value);toast('Message copied')}catch(err){toast('Copy blocked here. Select the text and copy it.')}return}
+  if(b.dataset.paid){const t=$('#tx')._tx[+b.dataset.paid];if(!t)return;
+    const p={id:uid(),kind:'payment',desc:'Settlement',amt:t.amt,payer:t.from,split:{[t.to]:t.amt},mode:'',cat:'',by:byName(),ts:Date.now()};
+    openNudge=null;putExp(p);toast(`${nm(t.from)} paid ${nm(t.to)} ${fmt(t.amt)}`,()=>delExp(p.id))}
+};
+$('#tx').oninput=e=>{if(e.target.id==='nt'){const a=$('#wa');a.href=a.href.split('?')[0]+'?text='+encodeURIComponent(e.target.value)}};
+$('#pf').onsubmit=e=>{e.preventDefault();const n=$('#pn').value.trim();if(!n||!G)return;
+  if(G.people.some(p=>p.name.toLowerCase()===n.toLowerCase())){toast(n+' is already in the group');return}
+  const id=uid(),old=JSON.parse(JSON.stringify(G));
+  G.people.push({id,name:n.slice(0,30),phone:$('#pph').value.trim().slice(0,20)});form.sel[id]=true;form.items.forEach(it=>it.who.push(id));
+  $('#pn').value='';$('#pph').value='';saveMeta();renderPeople();renderForm();renderData();$('#pn').focus();
+  if(G.people.length===1&&!meId())toast(`Is that you? Pick “I’m ${n}” in the green panel.`)};
+$('#pl').onclick=e=>{const b=e.target.closest('[data-rmp]');if(!b)return;const id=b.dataset.rmp;
+  if(E.some(x=>x.payer===id||id in x.split)){toast(nm(id)+' is part of expenses. Delete those first.');return}
+  const old=G.people.slice();G.people=G.people.filter(p=>p.id!==id);delete form.sel[id];saveMeta();renderPeople();renderForm();renderData();
+  toast('Removed',()=>{G.people=old;saveMeta();renderPeople();renderForm();renderData()})};
+$('#hist').onclick=e=>{const b=e.target.closest('[data-rme]');
+  if(b){const x=E.find(y=>y.id===b.dataset.rme);if(!x)return;if(editing===x.id)resetForm();delExp(x.id);toast('Deleted',()=>putExp(x));return}
+  const li=e.target.closest('[data-ed]');if(li){const x=E.find(y=>y.id===li.dataset.ed);if(x)startEdit(x)}};
+$('#hist').onkeydown=e=>{if(e.key==='Enter'&&e.target.dataset.ed){const x=E.find(y=>y.id===e.target.dataset.ed);if(x)startEdit(x)}};
+$('#cancel').onclick=()=>{resetForm()};
+
+$('#modes').onclick=e=>{const b=e.target.closest('[data-mode]');if(!b)return;form.mode=b.dataset.mode;
+  const ids=G.people.map(p=>p.id).filter(i=>form.sel[i]);form.vals={};
+  if(form.mode==='percent'&&ids.length){const base=Math.floor(10000/ids.length)/100;ids.forEach((i,k)=>form.vals[i]=k===0?+(100-base*(ids.length-1)).toFixed(2):base)}
+  if(form.mode==='shares')ids.forEach(i=>form.vals[i]=1);
+  if(form.mode==='items'&&!form.items.length&&toC($('#amt').value)>0)form.items=[{id:uid(),n:$('#desc').value||'Item',c:toC($('#amt').value),who:G.people.map(p=>p.id)}];
+  renderForm()};
+$('#rows').onchange=e=>{const s=e.target.dataset.sel;if(s){form.sel[s]=e.target.checked;renderForm()}};
+$('#rows').oninput=e=>{const t=e.target;
+  if(t.dataset.val)form.vals[t.dataset.val]=t.value;
+  const row=t.closest('[data-it]');if(row&&t.dataset.f){const it=form.items.find(x=>x.id===row.dataset.it);if(it){if(t.dataset.f==='n')it.n=t.value;else it.c=toC(t.value)}}
+  preview()};
+$('#rows').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.id==='addi'){form.items.push({id:uid(),n:'',c:0,who:G.people.map(p=>p.id)});renderForm();return}
+  const row=b.closest('[data-it]');if(!row)return;const it=form.items.find(x=>x.id===row.dataset.it);if(!it)return;
+  if(b.dataset.rmi)form.items=form.items.filter(x=>x!==it);
+  else if(b.dataset.chip){const id=b.dataset.chip;it.who=it.who.includes(id)?it.who.filter(x=>x!==id):[...it.who,id]}
+  renderForm()};
+$('#amt').oninput=preview;$('#desc').oninput=preview;
+$('#ef').onsubmit=e=>{e.preventDefault();if(!G)return;const r=computeSplit();if(r.err||!$('#desc').value.trim())return;
+  const split={};for(const k in r.split)if(r.split[k]>0)split[k]=r.split[k];
+  const fields={desc:$('#desc').value.trim().slice(0,60),amt:toC($('#amt').value),payer:$('#payer').value,split,mode:r.label,cat:$('#cat').value,
+    form:JSON.parse(JSON.stringify({mode:form.mode,sel:form.sel,vals:form.vals,items:form.items}))};
+  const p=$('#payer').value;
+  if(editing){const old=E.find(x=>x.id===editing);if(old){putExp({...old,...fields,eTs:Date.now(),eBy:byName()});toast('Changes saved',()=>putExp(old))}}
+  else{putExp({id:uid(),kind:'expense',...fields,by:byName(),ts:Date.now()});toast('Expense added')}
+  resetForm();$('#payer').value=p};
+
+async function shrink(f){try{const bmp=await createImageBitmap(f),k=Math.min(1,1600/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');
+  c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+  return await new Promise(r=>c.toBlob(b=>r(b||f),'image/jpeg',.85))}catch(e){return f}}
+$('#rc').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f||!G)return;const st=$('#rcs');
+  if(!sample){st.textContent='Receipt scanning works when this page is opened in Claude. You can still add items by hand under "By item".';return}
+  st.textContent='Reading your receipt…';
+  try{const img=await shrink(f);
+    const r=await sample.json(`You read shop and restaurant receipts. Return ONLY JSON shaped {"merchant":string,"total":number,"category":string,"items":[{"name":string,"price":number}]}. "price" is the line total for that item as a plain number. Leave subtotal, tax, VAT, service, discount, tip and change lines out of items; "total" is the final amount paid including tax and service. "category" is one of ${CATS.join(', ')}. If the image is not a readable receipt return {"merchant":"","total":0,"category":"Other","items":[]}.`,{images:[img],modelTier:'quick'});
+    const items=(Array.isArray(r&&r.items)?r.items:[]).map(i=>({id:uid(),n:String(i.name||'Item').slice(0,60),c:toC(i.price),who:G.people.map(p=>p.id)})).filter(i=>i.c>0);
+    const total=toC(r&&r.total)||items.reduce((a,i)=>a+i.c,0);
+    if(!items.length&&!total){st.textContent='Could not read that one. Try a sharper, flatter photo.';return}
+    $('#desc').value=String(r.merchant||'Receipt').slice(0,60);$('#amt').value=(total/100).toFixed(2);
+    if(CATS.includes(r.category))$('#cat').value=r.category;
+    form.mode='items';form.items=items.length?items:[{id:uid(),n:'Receipt total',c:total,who:G.people.map(p=>p.id)}];renderForm();
+    st.textContent=`Found ${items.length} item${items.length===1?'':'s'}. Tap names to tag who had each one.`;
+  }catch(err){st.textContent=err&&err.code==='rate_limited'?'Too many scans just now. Try again in a minute.':'Scanning was not available. Add items by hand under "By item".'}};
+
+const hashCode=()=>{const m=location.hash.match(/^#g-([a-z0-9]{6,12})$/);return m?m[1]:null};
+window.addEventListener('hashchange',()=>{if(!ready)return;const h=hashCode();if(h&&(h!==gid||view!=='group')){if(h===gid&&G){view='group';renderAll()}else openGroup(h)}else if(location.hash==='#groups'&&view!=='groups')showGroups()});
+setInterval(()=>{if(G)renderHist()},60000);
+function afterMine(){
+  const h=hashCode();if(h){openGroup(h);return}
+  showGroups();
+}
+const within=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]);
+renderAll();
+(async()=>{
+  try{if(window.claude&&claude.use){const d=await within(claude.use('db'),9000);
+    if(d){const u=await within(claude.use('user'),6000);const id=u&&await within(u.id(),6000);if(id){db=d;myId=String(id)}}}}catch(e){db=null}
+  cloud=!!db;
+  if(cloud){
+    const t=setTimeout(()=>{if(!ready){ready=true;afterMine()}},10000);
+    db.collection('data/users/'+myId).onSnapshot(qs=>{
+      clearTimeout(t);mine=qs.docs.map(d=>d.data()).filter(x=>x&&typeof x.gid==='string').sort((a,b)=>(b.ts||0)-(a.ts||0));
+      if(!ready){ready=true;afterMine()}else if(view==='groups')renderAll();else renderTop()
+    },()=>{clearTimeout(t);if(!ready){ready=true;afterMine()}});
+  }else{lsLoad();mine=LS.mine;ready=true;afterMine()}
+})();
+(async()=>{try{if(window.claude&&claude.use){const s=await claude.use('sample');if(s){let ok=true;try{const l=await s.limits();ok=!!(l&&l.images)}catch(e){}if(ok)sample=s}}}catch(e){}})();
+}
+</script>
+</body>
+</html>
